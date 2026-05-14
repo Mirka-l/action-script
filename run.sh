@@ -3,8 +3,16 @@ set -e
 
 cd "$(dirname "$0")"
 
-if [ -n "$VENV_DIR" ] && [ -f "$VENV_DIR/bin/activate" ]; then
-  source "$VENV_DIR/bin/activate"
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "Python3 не найден. Установите Python 3 и запустите снова."
+  exit 1
 fi
 
-python3 pin_bot.py
+if [ ! -d "venv" ]; then
+  echo "Создаю виртуальное окружение..."
+  python3 -m venv venv
+fi
+
+source "venv/bin/activate"
+
+python pin_bot.py
