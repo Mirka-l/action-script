@@ -2,6 +2,7 @@ import json
 import os
 import re
 from datetime import datetime
+import time
 
 try:
     import tomllib
@@ -59,6 +60,10 @@ INTENTS = discord.Intents.default()
 INTENTS.message_content = True
 
 bot = commands.Bot(command_prefix=BOT_PREFIX, intents=INTENTS, help_command=None)
+
+# Track bot session stats
+bot_start_time = time.time()
+commands_executed = 0
 
 
 def load_pins():
@@ -178,11 +183,43 @@ async def on_ready():
     print(f" Серверов: {len(bot.guilds)}")
 
 
+@bot.tree.check
+async def globally_block_dms(interaction: discord.Interaction) -> bool:
+    """Global check that runs before every app command and counts commands."""
+    global commands_executed
+    commands_executed += 1
+    return True
+
+
 @bot.event
 async def on_message(message):
     """Обработчик для всех сообщений"""
     if message.author == bot.user:
         return
+
+
+@bot.tree.command(name="status", description="Показать статус бота")
+async def status_command(interaction: discord.Interaction):
+    """Show bot status: uptime and command count."""
+    global bot_start_time, commands_executed
+    
+    uptime_seconds = int(time.time() - bot_start_time)
+    hours = uptime_seconds // 3600
+    minutes = (uptime_seconds % 3600) // 60
+    seconds = uptime_seconds % 60
+    
+    uptime_str = f"{hours}ч {minutes}м {seconds}с"
+    
+    embed = discord.Embed(
+        title="Статус бота",
+        color=0x00AA00
+    )
+    embed.add_field(name="Статус", value="Бот запущен", inline=False)
+    embed.add_field(name="Время в сессии", value=uptime_str, inline=False)
+    embed.add_field(name="Команд выполнено", value=str(commands_executed), inline=False)
+    embed.set_footer(text=f"Версия discord.py: {discord.__version__}")
+    
+    await interaction.response.send_message(embed=embed)
 
 
 
@@ -515,6 +552,7 @@ async def update_command(interaction: discord.Interaction):
         return
 
     await interaction.response.defer(ephemeral=True)
+    await interaction.followup.send("Запускаю обновление репозитория...")
 
     repo_dir = os.path.dirname(__file__)
     update_script = os.path.join(repo_dir, "update.sh")
