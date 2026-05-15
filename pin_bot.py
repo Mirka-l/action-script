@@ -189,7 +189,7 @@ async def on_message(message):
 async def help_command(interaction: discord.Interaction):
     text = (
         "**Команды пинов:**\n\n"
-        "`/pin` - закрепить пин на ответное сообщение\n"
+        "`/pin` - создать пин\n"
         "`/pin-list` - список активных пинов\n"
         "`/pin-id` - показать конкретный пин\n"
         "`/unpin` - удалить активный пин\n"
@@ -216,7 +216,6 @@ async def pin_info_command(interaction: discord.Interaction):
     - `lvl` (обязательный) - уровень важности 1-10
     - `note` (опциональный) - комментарий к пину
     - `head` (опциональный) - раздел или хед для фильтрации
-  •  Пин хранится только с текстом заметки, без привязки к сообщению
 
 **2. ПРОСМОТР ПИНОВ**
 `/pin-list [page:<n>] [head:<раздел>] [all:<true|false>]` - активные пины или все статусы
