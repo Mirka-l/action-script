@@ -1,0 +1,15 @@
+[Unit]
+Description=Pin Bot (example service file)
+After=network.target
+
+[Service]
+# Установите WorkingDirectory на путь к репо, например /home/user/pin-bot
+WorkingDirectory=/path/to/repo
+# Убедитесь, что run.sh исполняемый и корректный shebang
+ExecStart=/path/to/repo/run.sh
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

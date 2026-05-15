@@ -11,6 +11,11 @@ except ModuleNotFoundError:
 import discord
 from discord.ext import commands
 from discord import app_commands
+import subprocess
+import shutil
+import sys
+import asyncio
+import shlex
 
 CONFIG_FILE = "config.toml"
 
@@ -71,12 +76,41 @@ def normalize_id(pin_id: str):
     return pin_id.strip()
 
 
-def find_pin_all(data, pin_id):
+def get_guild_key(interaction: discord.Interaction):
+    if interaction.guild:
+        return str(interaction.guild.id)
+    return f"dm-{interaction.user.id}"
+
+
+def find_pin_all(data, pin_id, guild_id=None):
     pin_id = normalize_id(pin_id)
     for status in ("active", "success", "denied"):
-        if pin_id in data.get(status, {}):
-            return status, data[status][pin_id]
+        pin = data.get(status, {}).get(pin_id)
+        if not pin:
+            continue
+        if guild_id is None or pin.get("guild_id") == guild_id:
+            return status, pin
     return None, None
+
+
+def filter_pins(data, guild_id=None, head=None, all_status=False):
+    statuses = ("active", "success", "denied") if all_status else ("active",)
+    result = []
+    for status in statuses:
+        for pin in data.get(status, {}).values():
+            if guild_id and pin.get("guild_id") != guild_id:
+                continue
+            if head and pin.get("head", "").lower() != head.lower():
+                continue
+            result.append(pin)
+    return result
+
+
+def sort_pins(pins, all_status=False):
+    if all_status:
+        order = {"active": 0, "success": 1, "denied": 2}
+        return sorted(pins, key=lambda p: (p.get("head", "").lower(), order.get(p.get("status"), 3), -p["level"], p["id"]))
+    return sorted(pins, key=lambda p: (p.get("head", "").lower(), -p["level"], p["id"]))
 
 
 def format_pin(pin):
@@ -104,11 +138,13 @@ def format_pin(pin):
     return result
 
 
-def build_list_embed(items, title, page):
+def build_list_embed(items, title, page, all_status=False):
     lines = []
     for pin in items:
+        head_part = f"[{pin['head']}] " if pin.get("head") else ""
+        status_part = f"[{pin['status']}] " if all_status else ""
         link_part = f" | [ссылка]({pin['message_link']})" if pin.get("message_link") else ""
-        lines.append(f"**{pin['id']}** lvl {pin['level']} {link_part} — {pin['title'][:80]}")
+        lines.append(f"**{pin['id']}** {head_part}{status_part}lvl {pin['level']} {link_part}— {pin['title'][:80]}")
 
     if not lines:
         lines = ["Список пуст."]
@@ -173,16 +209,19 @@ async def pin_info_command(interaction: discord.Interaction):
     text = """**📋 ПОЛНАЯ СПРАВКА ПО КОМАНДАМ**
 
 **1. СОЗДАНИЕ ПИНОВ**
-`/pin id:<id> lvl:<1-10> [note:<текст>]`
+`/pin id:<id> lvl:<1-10> [note:<текст>] [head:<раздел>]`
   • Создает новый пин
   • **Параметры:**
     - `id` (обязательный) - уникальный ID пина
     - `lvl` (обязательный) - уровень важности 1-10
     - `note` (опциональный) - комментарий к пину
+    - `head` (опциональный) - раздел или хед для фильтрации
   •  Пин хранится только с текстом заметки, без привязки к сообщению
 
 **2. ПРОСМОТР ПИНОВ**
-`/pin-list [page:<n>]` - активные пины
+`/pin-list [page:<n>] [head:<раздел>] [all:<true|false>]` - активные пины или все статусы
+`/pin-note <id> note:<текст>` - изменить заметку пина
+
 `/pin-id <id>` - информация о пине
 `/pin-success-list [page:<n>]` - выполненные пины
 `/pin-denied-list [page:<n>]` - проваленные пины
@@ -204,13 +243,15 @@ async def pin_info_command(interaction: discord.Interaction):
 @app_commands.describe(
     id="Уникальный ID пина",
     lvl="Уровень важности (1-10)",
-    note="Комментарий к пину (опционально)"
+    note="Комментарий к пину (опционально)",
+    head="Раздел или хед для пина (опционально)"
 )
 async def pin_command(
     interaction: discord.Interaction,
     id: str,
     lvl: int,
-    note: str = None
+    note: str = None,
+    head: str = None
 ):
     if not 1 <= lvl <= 10:
         await interaction.response.send_message("Уровень должен быть от 1 до 10.", ephemeral=True)
@@ -218,13 +259,14 @@ async def pin_command(
 
     data = load_pins()
     pin_id = normalize_id(id)
-    
+    guild_id = get_guild_key(interaction)
+
     if not re.match(r"^[A-Za-z0-9_-]+$", pin_id):
         await interaction.response.send_message("ID может содержать только буквы, цифры, подчеркивание и дефис.", ephemeral=True)
         return
 
-    if find_pin_all(data, pin_id)[0] is not None:
-        await interaction.response.send_message(f"Пин с ID `{pin_id}` уже существует.", ephemeral=True)
+    if find_pin_all(data, pin_id, guild_id=guild_id)[0] is not None:
+        await interaction.response.send_message(f"Пин с ID `{pin_id}` уже существует в этом сервере.", ephemeral=True)
         return
 
     title = note or "[без текста]"
@@ -241,6 +283,8 @@ async def pin_command(
         "denied_at": None,
         "author_id": str(interaction.user.id),
         "author_name": interaction.user.display_name,
+        "guild_id": guild_id,
+        "head": head or "",
         "title": title,
         "message_link": message_link,
         "note": note or "",
@@ -255,14 +299,23 @@ async def pin_command(
 
 
 @bot.tree.command(name="pin-list", description="Список активных пинов")
-@app_commands.describe(page="Номер страницы (по умолчанию 1)")
-async def pin_list_command(interaction: discord.Interaction, page: int = 1):
+@app_commands.describe(
+    page="Номер страницы (по умолчанию 1)",
+    head="Фильтр по хэду",
+    all_="Показать все статусы"
+)
+@app_commands.rename(all_="all")
+async def pin_list_command(interaction: discord.Interaction, page: int = 1, head: str = None, all_: bool = False):
     data = load_pins()
-    pins = list(data.get("active", {}).values())
-    pins.sort(key=lambda p: p["level"])
-    
+    guild_id = get_guild_key(interaction)
+    pins = filter_pins(data, guild_id=guild_id, head=head, all_status=all_)
+    pins = sort_pins(pins, all_status=all_)
+
     page = max(1, page)
-    embed = build_list_embed(pins, "Активные пины", page)
+    title = "Все пины" if all_ else "Активные пины"
+    if head:
+        title = f"{title} — {head}"
+    embed = build_list_embed(pins, title, page, all_status=all_)
     await interaction.response.send_message(embed=embed)
 
 
@@ -270,7 +323,8 @@ async def pin_list_command(interaction: discord.Interaction, page: int = 1):
 @app_commands.describe(id="ID пина")
 async def pin_id_command(interaction: discord.Interaction, id: str):
     data = load_pins()
-    status, pin = find_pin_all(data, id)
+    guild_id = get_guild_key(interaction)
+    status, pin = find_pin_all(data, id, guild_id=guild_id)
     if not pin:
         await interaction.response.send_message(f"Пин `{id}` не найден.", ephemeral=True)
         return
@@ -282,7 +336,8 @@ async def pin_id_command(interaction: discord.Interaction, id: str):
 @app_commands.describe(id="ID пина для удаления")
 async def unpin_command(interaction: discord.Interaction, id: str):
     data = load_pins()
-    status, pin = find_pin_all(data, id)
+    guild_id = get_guild_key(interaction)
+    status, pin = find_pin_all(data, id, guild_id=guild_id)
     if not pin:
         await interaction.response.send_message(f"Пин `{id}` не найден.", ephemeral=True)
         return
@@ -298,7 +353,8 @@ async def unpin_command(interaction: discord.Interaction, id: str):
 @app_commands.describe(id="ID пина")
 async def pin_success_command(interaction: discord.Interaction, id: str):
     data = load_pins()
-    status, pin = find_pin_all(data, id)
+    guild_id = get_guild_key(interaction)
+    status, pin = find_pin_all(data, id, guild_id=guild_id)
     if not pin:
         await interaction.response.send_message(f"Пин `{id}` не найден.", ephemeral=True)
         return
@@ -342,8 +398,10 @@ async def pin_denied_command(interaction: discord.Interaction, id: str):
 @app_commands.describe(page="Номер страницы (по умолчанию 1)")
 async def pin_success_list_command(interaction: discord.Interaction, page: int = 1):
     data = load_pins()
-    pins = list(data.get("success", {}).values())
-    pins.sort(key=lambda p: (p.get("updated_at", ""), p["level"]))
+    guild_id = get_guild_key(interaction)
+    pins = filter_pins(data, guild_id=guild_id, all_status=True)
+    pins = [pin for pin in pins if pin.get("status") == "success"]
+    pins = sort_pins(pins, all_status=False)
     
     page = max(1, page)
     embed = build_list_embed(pins, "Выполненные пины", page)
@@ -354,12 +412,34 @@ async def pin_success_list_command(interaction: discord.Interaction, page: int =
 @app_commands.describe(page="Номер страницы (по умолчанию 1)")
 async def pin_denied_list_command(interaction: discord.Interaction, page: int = 1):
     data = load_pins()
-    pins = list(data.get("denied", {}).values())
-    pins.sort(key=lambda p: (p.get("updated_at", ""), p["level"]))
+    guild_id = get_guild_key(interaction)
+    pins = filter_pins(data, guild_id=guild_id, all_status=True)
+    pins = [pin for pin in pins if pin.get("status") == "denied"]
+    pins = sort_pins(pins, all_status=False)
     
     page = max(1, page)
     embed = build_list_embed(pins, "Проваленные пины", page)
     await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="pin-note", description="Изменить текст заметки пина")
+@app_commands.describe(
+    id="ID пина",
+    note="Новый текст заметки"
+)
+async def pin_note_command(interaction: discord.Interaction, id: str, note: str):
+    data = load_pins()
+    guild_id = get_guild_key(interaction)
+    status, pin = find_pin_all(data, id, guild_id=guild_id)
+    if not pin:
+        await interaction.response.send_message(f"Пин `{id}` не найден.", ephemeral=True)
+        return
+    pin["note"] = note
+    pin["title"] = note or pin.get("title", "[без текста]")
+    pin["updated_at"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+    data[status][id] = pin
+    save_pins(data)
+    await interaction.response.send_message(f"Заметка пина `{id}` обновлена.", ephemeral=False)
 
 
 @bot.tree.command(name="pin-level", description="Изменить уровень важности пина")
@@ -373,7 +453,8 @@ async def pin_level_command(interaction: discord.Interaction, id: str, lvl: int)
         return
     
     data = load_pins()
-    status, pin = find_pin_all(data, id)
+    guild_id = get_guild_key(interaction)
+    status, pin = find_pin_all(data, id, guild_id=guild_id)
     if not pin:
         await interaction.response.send_message(f"Пин `{id}` не найден.", ephemeral=True)
         return
@@ -392,7 +473,8 @@ async def pin_level_command(interaction: discord.Interaction, id: str, lvl: int)
 @app_commands.describe(id="ID пина для возврата")
 async def pin_reverse_command(interaction: discord.Interaction, id: str):
     data = load_pins()
-    status, pin = find_pin_all(data, id)
+    guild_id = get_guild_key(interaction)
+    status, pin = find_pin_all(data, id, guild_id=guild_id)
     if not pin:
         await interaction.response.send_message(f"Пин `{id}` не найден.", ephemeral=True)
         return
@@ -406,6 +488,77 @@ async def pin_reverse_command(interaction: discord.Interaction, id: str):
     del data[status][id]
     save_pins(data)
     await interaction.response.send_message(f"Пин `{id}` возвращен в активные.", ephemeral=False)
+
+
+@bot.tree.command(name="update", description="Обновить репозиторий и перезапустить бота")
+async def update_command(interaction: discord.Interaction):
+    """Run update.sh, then attempt to restart the service or the bot process.
+
+    Access limited to server administrators or an owner id set in env `BOT_OWNER_ID`.
+    """
+    # Permission check: require administrator in guild or BOT_OWNER_ID env match
+    allowed = False
+    owner_env = os.environ.get("BOT_OWNER_ID")
+    try:
+        if owner_env and str(interaction.user.id) == owner_env:
+            allowed = True
+    except Exception:
+        pass
+
+    if interaction.guild:
+        perms = interaction.user.guild_permissions
+        if getattr(perms, "administrator", False):
+            allowed = True
+
+    if not allowed:
+        await interaction.response.send_message("Недостаточно прав для выполнения этой команды.", ephemeral=True)
+        return
+
+    await interaction.response.defer(ephemeral=True)
+
+    repo_dir = os.path.dirname(__file__)
+    update_script = os.path.join(repo_dir, "update.sh")
+
+    if not os.path.exists(update_script):
+        await interaction.followup.send("Скрипт update.sh не найден в репозитории.", ephemeral=True)
+        return
+
+    # Run update script
+    try:
+        # use bash to run the script to preserve behavior from update.sh
+        proc = await asyncio.create_subprocess_shell(
+            f"bash {shlex.quote(update_script)}",
+            cwd=repo_dir,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        stdout, _ = await proc.communicate()
+        out = stdout.decode(errors="ignore") if stdout else ""
+    except Exception as e:
+        await interaction.followup.send(f"Ошибка при выполнении update.sh: {e}", ephemeral=True)
+        return
+
+    # Try to restart systemd service if available
+    if shutil.which("systemctl"):
+        try:
+            res = subprocess.run(["systemctl", "restart", "pin_bot.service"], cwd=repo_dir, capture_output=True, text=True, timeout=30)
+            if res.returncode == 0:
+                await interaction.followup.send("Обновление выполнено, systemd-сервис перезапущен.\nВывод:\n" + (out[:1800] or "(без вывода)"))
+                return
+            else:
+                await interaction.followup.send("Обновление выполнено, но перезапустить systemd-сервис не удалось:\n" + (res.stderr or str(res)) + "\nВывод update:\n" + (out[:1200] or "(без вывода)"))
+        except Exception as e:
+            await interaction.followup.send(f"Ошибка при попытке вызвать systemctl: {e}\nВывод update:\n" + (out[:1200] or "(без вывода)"))
+
+    # Fallback: restart the running Python process (in-process restart)
+    await interaction.followup.send("Обновление выполнено. Перезапускаю процесс бота (fallback).\nВывод update:\n" + (out[:1600] or "(без вывода)"))
+    await asyncio.sleep(1)
+    try:
+        os.execv(sys.executable, [sys.executable] + sys.argv)
+    except Exception as e:
+        # If execv fails, just exit and hope an external service restarts it
+        await interaction.followup.send(f"Не удалось выполнить execv: {e}. Выхожу из процесса.")
+        sys.exit(0)
 
 
 if __name__ == "__main__":
