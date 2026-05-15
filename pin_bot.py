@@ -183,14 +183,6 @@ async def on_ready():
     print(f" Серверов: {len(bot.guilds)}")
 
 
-@bot.tree.interaction_check
-async def interaction_check(interaction: discord.Interaction) -> bool:
-    """Global check that runs before every app command and counts commands."""
-    global commands_executed
-    commands_executed += 1
-    return True
-
-
 @bot.event
 async def on_message(message):
     """Обработчик для всех сообщений"""
@@ -202,6 +194,7 @@ async def on_message(message):
 async def status_command(interaction: discord.Interaction):
     """Show bot status: uptime and command count."""
     global bot_start_time, commands_executed
+    commands_executed += 1
     
     uptime_seconds = int(time.time() - bot_start_time)
     hours = uptime_seconds // 3600
@@ -225,6 +218,8 @@ async def status_command(interaction: discord.Interaction):
 
 @bot.tree.command(name="help", description="Краткая справка по командам")
 async def help_command(interaction: discord.Interaction):
+    global commands_executed
+    commands_executed += 1
     text = (
         "**Команды пинов:**\n\n"
         "`/pin` - создать пин\n"
@@ -244,6 +239,8 @@ async def help_command(interaction: discord.Interaction):
 
 @bot.tree.command(name="pin-info", description="Подробная справка по всем командам")
 async def pin_info_command(interaction: discord.Interaction):
+    global commands_executed
+    commands_executed += 1
     text = """**📋 ПОЛНАЯ СПРАВКА ПО КОМАНДАМ**
 
 **1. СОЗДАНИЕ ПИНОВ**
@@ -290,6 +287,8 @@ async def pin_command(
     note: str = None,
     head: str = None
 ):
+    global commands_executed
+    commands_executed += 1
     if not 1 <= lvl <= 10:
         await interaction.response.send_message("Уровень должен быть от 1 до 10.", ephemeral=True)
         return
@@ -343,6 +342,8 @@ async def pin_command(
 )
 @app_commands.rename(all_="all")
 async def pin_list_command(interaction: discord.Interaction, page: int = 1, head: str = None, all_: bool = False):
+    global commands_executed
+    commands_executed += 1
     data = load_pins()
     guild_id = get_guild_key(interaction)
     pins = filter_pins(data, guild_id=guild_id, head=head, all_status=all_)
@@ -359,6 +360,8 @@ async def pin_list_command(interaction: discord.Interaction, page: int = 1, head
 @bot.tree.command(name="pin-id", description="Показать информацию о пине")
 @app_commands.describe(id="ID пина")
 async def pin_id_command(interaction: discord.Interaction, id: str):
+    global commands_executed
+    commands_executed += 1
     data = load_pins()
     guild_id = get_guild_key(interaction)
     status, pin = find_pin_all(data, id, guild_id=guild_id)
@@ -372,6 +375,8 @@ async def pin_id_command(interaction: discord.Interaction, id: str):
 @bot.tree.command(name="unpin", description="Удалить активный пин")
 @app_commands.describe(id="ID пина для удаления")
 async def unpin_command(interaction: discord.Interaction, id: str):
+    global commands_executed
+    commands_executed += 1
     data = load_pins()
     guild_id = get_guild_key(interaction)
     status, pin = find_pin_all(data, id, guild_id=guild_id)
@@ -389,6 +394,8 @@ async def unpin_command(interaction: discord.Interaction, id: str):
 @bot.tree.command(name="pin-success", description="Пометить пин как выполненный")
 @app_commands.describe(id="ID пина")
 async def pin_success_command(interaction: discord.Interaction, id: str):
+    global commands_executed
+    commands_executed += 1
     data = load_pins()
     guild_id = get_guild_key(interaction)
     status, pin = find_pin_all(data, id, guild_id=guild_id)
@@ -412,6 +419,8 @@ async def pin_success_command(interaction: discord.Interaction, id: str):
 @bot.tree.command(name="pin-denied", description="Пометить пин как проваленный")
 @app_commands.describe(id="ID пина")
 async def pin_denied_command(interaction: discord.Interaction, id: str):
+    global commands_executed
+    commands_executed += 1
     data = load_pins()
     status, pin = find_pin_all(data, id)
     if not pin:
@@ -434,6 +443,8 @@ async def pin_denied_command(interaction: discord.Interaction, id: str):
 @bot.tree.command(name="pin-success-list", description="Список выполненных пинов")
 @app_commands.describe(page="Номер страницы (по умолчанию 1)")
 async def pin_success_list_command(interaction: discord.Interaction, page: int = 1):
+    global commands_executed
+    commands_executed += 1
     data = load_pins()
     guild_id = get_guild_key(interaction)
     pins = filter_pins(data, guild_id=guild_id, all_status=True)
@@ -448,6 +459,8 @@ async def pin_success_list_command(interaction: discord.Interaction, page: int =
 @bot.tree.command(name="pin-denied-list", description="Список проваленных пинов")
 @app_commands.describe(page="Номер страницы (по умолчанию 1)")
 async def pin_denied_list_command(interaction: discord.Interaction, page: int = 1):
+    global commands_executed
+    commands_executed += 1
     data = load_pins()
     guild_id = get_guild_key(interaction)
     pins = filter_pins(data, guild_id=guild_id, all_status=True)
@@ -465,6 +478,8 @@ async def pin_denied_list_command(interaction: discord.Interaction, page: int = 
     note="Новый текст заметки"
 )
 async def pin_note_command(interaction: discord.Interaction, id: str, note: str):
+    global commands_executed
+    commands_executed += 1
     data = load_pins()
     guild_id = get_guild_key(interaction)
     status, pin = find_pin_all(data, id, guild_id=guild_id)
@@ -485,6 +500,8 @@ async def pin_note_command(interaction: discord.Interaction, id: str, note: str)
     lvl="Новый уровень важности (1-10)"
 )
 async def pin_level_command(interaction: discord.Interaction, id: str, lvl: int):
+    global commands_executed
+    commands_executed += 1
     if not 1 <= lvl <= 10:
         await interaction.response.send_message("Уровень должен быть от 1 до 10.", ephemeral=True)
         return
@@ -509,6 +526,8 @@ async def pin_level_command(interaction: discord.Interaction, id: str, lvl: int)
 @bot.tree.command(name="pin-reverse", description="Вернуть пин в активные")
 @app_commands.describe(id="ID пина для возврата")
 async def pin_reverse_command(interaction: discord.Interaction, id: str):
+    global commands_executed
+    commands_executed += 1
     data = load_pins()
     guild_id = get_guild_key(interaction)
     status, pin = find_pin_all(data, id, guild_id=guild_id)
@@ -529,11 +548,11 @@ async def pin_reverse_command(interaction: discord.Interaction, id: str):
 
 @bot.tree.command(name="update", description="Обновить репозиторий и перезапустить бота")
 async def update_command(interaction: discord.Interaction):
-    """Run update.sh, then attempt to restart the service or the bot process.
-
-    Access limited to server administrators or an owner id set in env `BOT_OWNER_ID`.
-    """
-    # Permission check: require administrator in guild or BOT_OWNER_ID env match
+    """Run update.sh, then attempt to restart the service or the bot process."""
+    global commands_executed
+    commands_executed += 1
+    
+    # Permission check: require administrator in guild or BOT_OWNER_ID config match
     allowed = False
     owner_cfg = CONFIG.get("bot_owner_id")
     try:
