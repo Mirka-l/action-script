@@ -24,7 +24,8 @@ DEFAULT_CONFIG = {
     "data_file": "pins.json",
     "page_size": 5,
     "discord_token": "",
-    "token_env_var": "DISCORD_BOT_TOKEN"
+    "token_env_var": "DISCORD_BOT_TOKEN",
+    "bot_owner_id": ""
 }
 
 
@@ -497,9 +498,9 @@ async def update_command(interaction: discord.Interaction):
     """
     # Permission check: require administrator in guild or BOT_OWNER_ID env match
     allowed = False
-    owner_env = os.environ.get("BOT_OWNER_ID")
+    owner_cfg = CONFIG.get("bot_owner_id")
     try:
-        if owner_env and str(interaction.user.id) == owner_env:
+        if owner_cfg and str(interaction.user.id) == str(owner_cfg):
             allowed = True
     except Exception:
         pass

@@ -13,3 +13,6 @@ discord_token = "YOUR_DISCORD_BOT_TOKEN_HERE"
 
 # Имя переменной окружения для токена, если discord_token не указан
 token_env_var = "DISCORD_BOT_TOKEN"
+
+# ID владельца бота — может быть использован для ограничений команд
+bot_owner_id = ""
