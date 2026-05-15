@@ -183,8 +183,8 @@ async def on_ready():
     print(f" Серверов: {len(bot.guilds)}")
 
 
-@bot.tree.check
-async def globally_block_dms(interaction: discord.Interaction) -> bool:
+@bot.tree.interaction_check
+async def interaction_check(interaction: discord.Interaction) -> bool:
     """Global check that runs before every app command and counts commands."""
     global commands_executed
     commands_executed += 1
